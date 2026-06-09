@@ -327,6 +327,10 @@ class IMWebSocketServer:
 
         return wrapper
 
+    def register_group(self, group):
+        """注册一个 RouteGroup 中的所有路由"""
+        group.register(self)
+
     async def check_heartbeats(self):
         """检查所有连接的心跳"""
         current_time = datetime.datetime.now()
