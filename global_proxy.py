@@ -82,7 +82,7 @@ class _RequestContextProxy:
         ctx = _request_ctx_var.get()
         if ctx is None:
             raise RuntimeError("Working outside of request context.")
-        return ctx.get("server", {})
+        return ctx.server
 
 
 class _AppContextProxy:

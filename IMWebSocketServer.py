@@ -4,7 +4,7 @@ import json
 import logging
 from typing import Dict, Optional, Any, Callable
 import websockets
-from websockets import ServerConnection
+from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 from ConnectionManager import ConnectionManager
 from GroupManager import GroupManager
@@ -44,10 +44,10 @@ class IMWebSocketServer:
         self.running = False
 
     async def initialize(self):
+        await self.user_manager.initialize()
         await self.message_manager.initialize()
         await self.group_manager.initialize()
         await self.offline_store.initialize()
-        await self.message_manager.initialize()
         self.logger.info("服务器组件初始化完成")
 
     async def start(self):
@@ -104,13 +104,13 @@ class IMWebSocketServer:
                     await self.process_message(connection_id, message)
                 except json.JSONDecodeError:
                     await self.send_error(websocket, "无效的JSON格式", 400, connection_id)
-                except DeprecationWarning as e:
+                except Exception as e:
                     self.logger.error(f"处理消息时出错: {e}")
                     await self.send_error(websocket, "服务器内部错误", 500, connection_id)
 
         except ConnectionClosed:
             self.logger.info(f"连接关闭: {connection_id}")
-        except DeprecationWarning as e:
+        except Exception as e:
             self.logger.error(f"连接处理异常: {e}")
         finally:
             # 清理连接
@@ -136,7 +136,7 @@ class IMWebSocketServer:
                 ):
                     response = await handler()
                     await self._process_response(response, connection_id)
-            except DeprecationWarning as e:
+            except Exception as e:
                 self.logger.error(f"处理器执行出错 ({endpoint}): {e}")
                 connection = self.connection_manager.get_connection_by_id(connection_id)
                 if connection:
@@ -355,7 +355,7 @@ class IMWebSocketServer:
                     }
                     await self.send_message(connection.websocket, timeout_message)
                     await asyncio.sleep(0.1)  # 等待消息发送
-                except:
+                except Exception:
                     pass
 
                 # 清理连接

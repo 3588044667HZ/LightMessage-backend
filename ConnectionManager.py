@@ -2,7 +2,7 @@ import datetime
 import uuid
 from typing import Dict, List, Optional, Any
 
-from websockets import ServerConnection
+from websockets.asyncio.server import ServerConnection
 
 from models import ClientConnection
 import logging

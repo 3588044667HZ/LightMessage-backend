@@ -57,11 +57,10 @@ class RequestContext:
             self._cached_user_id = conn.user_id if conn else None
         return self._cached_user_id
 
-    @property
-    def user(self):
-        """懒加载用户对象"""
+    async def get_user(self):
+        """异步获取用户对象"""
         if self._cached_user is None and self.user_id:
-            self._cached_user = self.server.user_manager.get_user_by_id(self.user_id)
+            self._cached_user = await self.server.user_manager.get_user_by_id(self.user_id)
         return self._cached_user
 
     # 快捷访问器

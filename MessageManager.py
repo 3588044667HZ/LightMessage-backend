@@ -64,7 +64,7 @@ class MessageManager:
             self.logger.debug(f"保存私聊消息: {message_id}")
             return message_id
 
-        except DeprecationWarning as e:
+        except Exception as e:
             self.logger.error(f"保存私聊消息失败: {e}")
             return ""
 
@@ -92,7 +92,7 @@ class MessageManager:
             self.logger.debug(f"保存群聊消息: {message_id} 群组: {message_data['data']['group_id']}")
             return message_id
 
-        except DeprecationWarning as e:
+        except Exception as e:
             self.logger.error(f"保存群聊消息失败: {e}")
             return ""
 

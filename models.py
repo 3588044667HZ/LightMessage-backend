@@ -2,7 +2,7 @@ import datetime
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Any, Callable, Set
 
-from websockets import ServerConnection
+from websockets.asyncio.server import ServerConnection
 
 from enums import GroupStatus, GroupRole, UserStatus, MessageType
 

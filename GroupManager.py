@@ -234,6 +234,7 @@ class GroupManager:
         try:
             group_data = await self.db_groups.find_one({"group_id": group_id})
             if group_data:
+                group_data.pop("_id", None)
                 return Group(**group_data)
             return None
         except Exception as e:
@@ -245,7 +246,11 @@ class GroupManager:
         try:
             cursor = self.db_members.find({"group_id": group_id})
             members = await cursor.to_list(length=None)
-            return [GroupMember(**member) for member in members]
+            result = []
+            for member in members:
+                member.pop("_id", None)
+                result.append(GroupMember(**member))
+            return result
         except Exception as e:
             self.logger.error(f"获取群组成员失败: {e}")
             return []
@@ -255,7 +260,9 @@ class GroupManager:
         try:
             # 获取用户加入的所有群组ID
             cursor = self.db_members.find({"user_id": user_id})
-            members = await cursor.to_list(length=None)
+            members = await cursor.to_list()
+            print("members:", members)
+
             group_ids = [member["group_id"] for member in members]
 
             # 获取群组信息
@@ -268,7 +275,7 @@ class GroupManager:
                     groups.append(Group(**group_data_))
 
             return groups
-        except DeprecationWarning as e:
+        except Exception as e:
             self.logger.error(f"获取用户群组失败: {e}")
             return []
 
@@ -312,7 +319,11 @@ class GroupManager:
 
             cursor = self.db_groups.find(query).limit(limit)
             groups_data = await cursor.to_list(length=limit)
-            return [Group(**group) for group in groups_data]
+            result = []
+            for group in groups_data:
+                group.pop("_id", None)
+                result.append(Group(**group))
+            return result
         except Exception as e:
             self.logger.error(f"搜索群组失败: {e}")
             return []

@@ -131,7 +131,7 @@ async def handle_logout():
 async def handle_token_verify():
     self = request.server
     data = request.data
-    connection_id = request.server.get_connection_by_id(data["connection_id"])
+    connection_id = request.connection_id
     request_id: Optional[str] = None
     """验证Token"""
     connection = self.connection_manager.get_connection_by_id(connection_id)
@@ -213,7 +213,7 @@ async def handle_contacts_list():
 async def handle_contacts_search():
     self = request.server
     data = request.data
-    connection_id = request.server.get_connection_by_id(data["connection_id"])
+    connection_id = request.connection_id
     request_id: Optional[str] = None
     """搜索用户"""
     connection = self.connection_manager.get_connection_by_id(connection_id)
@@ -271,7 +271,7 @@ async def handle_contacts_search():
 async def handle_contacts_add():
     self = request.server
     data = request.data
-    connection_id = request.server.get_connection_by_id(data["connection_id"])
+    connection_id = request.connection_id
     request_id: Optional[str] = None
     """添加联系人"""
     connection = self.connection_manager.get_connection_by_id(connection_id)
@@ -431,7 +431,7 @@ async def handle_message_send():
 async def handle_message_read_receipt():
     self = request.server
     data = request.data
-    connection_id = request.server.get_connection_by_id(data["connection_id"])
+    connection_id = request.connection_id
     request_id: Optional[str] = None
     """处理已读回执"""
     connection = self.connection_manager.get_connection_by_id(connection_id)
@@ -482,7 +482,7 @@ async def handle_message_read_receipt():
 async def handle_message_typing():
     self = request.server
     data = request.data
-    connection_id = request.server.get_connection_by_id(data["connection_id"])
+    connection_id = request.connection_id
     request_id: Optional[str] = None
     """处理正在输入状态"""
     connection = self.connection_manager.get_connection_by_id(connection_id)
@@ -561,7 +561,7 @@ async def handle_heartbeat():
 async def handle_system_info():
     self = request.server
     data = request.data
-    connection_id = request.server.get_connection_by_id(data["connection_id"])
+    connection_id = request.connection_id
     request_id: Optional[str] = None
     """处理系统信息请求"""
     connection = self.connection_manager.get_connection_by_id(connection_id)
@@ -602,20 +602,20 @@ async def handle_history_get():
         messages = await self.message_manager.get_private_messages(
             user1_id=self.jwt_manager.get_user_id_from_token(data["token"]), user2_id=user_id,
             start_time=data.get("start_time"),
-            limit=data.get('limit', 50), end_time=data["end_time"], )
+            limit=data.get('limit', 50), end_time=data.get("end_time"), )
         print("handle_history_get", messages)
     else:
         messages = await self.message_manager.get_group_messages(group_id=data["target_id"],
                                                                  start_time=data.get("start_time"),
                                                                  limit=data.get('limit', 50),
-                                                                 end_time=data["end_time"], )
+                                                                 end_time=data.get("end_time"), )
         # offline_messages = await self.offline_store.get_offline_messages(user_id)
     return {
         "endpoint": "/history/get_response",
         "data": {
             "messages": messages,
-            "has_more": "false",
-            "last_msg_id": messages[-1]["message_id"] if len(messages) > 1 else "null"
+            "has_more": False,
+            "last_msg_id": messages[-1]["message_id"] if len(messages) > 0 else None
         }
     }
 
@@ -701,7 +701,9 @@ async def handle_group_list():
     """获取用户加入的群组列表"""
     user_id = request.server.jwt_manager.get_user_id_from_token(request.request_data["data"]["token"])
     group_manager = request.server.group_manager
+    print("user_id:", user_id)
     groups = await group_manager.get_user_groups(user_id)
+    print("handle_group_list groups:", groups)
     groups_data = []
     for group in groups:
         # 获取用户在群中的角色
@@ -1276,6 +1278,159 @@ async def handle_group_kick():
     }
 
 
+@server.route("/group/ban")
+@need_login
+async def handle_group_ban():
+    """管理员禁言群成员"""
+    data = request.data
+    user_id = request.user_id
+
+    if not user_id:
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "用户未登录",
+                "code": 401
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    group_id = data.get("group_id")
+    target_user_id = data.get("target_user_id")
+    ban_time = data.get("time")  # 秒数 或 "forever" 永久禁言
+
+    if not group_id or not target_user_id or ban_time is None:
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "群组ID、目标用户ID和禁言时间不能为空",
+                "code": 400
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    group_manager = request.server.group_manager
+
+    # 检查群组是否存在
+    group = await group_manager.get_group(group_id)
+    if not group or group.status != GroupStatus.ACTIVE:
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "群组不存在或已解散",
+                "code": 404
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    # 检查操作者权限：只有群主和管理员可以禁言
+    operator_role = await group_manager.get_member_role(group_id, user_id)
+    if operator_role not in [GroupRole.OWNER, GroupRole.ADMIN]:
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "您没有禁言权限",
+                "code": 403
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    # 检查目标用户是否是群成员
+    if not await group_manager.is_member(group_id, target_user_id):
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "目标用户不是群成员",
+                "code": 400
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    # 不能禁言自己
+    if target_user_id == user_id:
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "不能禁言自己",
+                "code": 400
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    # 不能禁言群主
+    target_role = await group_manager.get_member_role(group_id, target_user_id)
+    if target_role == GroupRole.OWNER:
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "不能禁言群主",
+                "code": 403
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    # 管理员不能禁言其他管理员（只有群主可以）
+    if target_role == GroupRole.ADMIN and operator_role != GroupRole.OWNER:
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "只有群主可以禁言管理员",
+                "code": 403
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    # 解析禁言时间
+    if str(ban_time).lower() == "forever":
+        duration_minutes = 52560000  # 约100年，等同永久禁言
+        ban_display = "永久"
+    else:
+        try:
+            seconds = int(ban_time)
+            if seconds <= 0:
+                # 解除禁言
+                duration_minutes = 0
+                ban_display = "解除禁言"
+            else:
+                duration_minutes = max(1, seconds // 60)
+                ban_display = f"{seconds}秒"
+        except (ValueError, TypeError):
+            return {
+                "endpoint": "/error",
+                "data": {
+                    "message": "禁言时间无效，请输入秒数或'forever'",
+                    "code": 400
+                },
+                "timestamp": int(datetime.datetime.now().timestamp())
+            }
+
+    # 执行禁言
+    success = await group_manager.mute_member(group_id, target_user_id, duration_minutes)
+
+    if not success:
+        return {
+            "endpoint": "/error",
+            "data": {
+                "message": "禁言失败",
+                "code": 500
+            },
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    return {
+        "endpoint": "/group/ban_response",
+        "data": {
+            "success": True,
+            "group_id": group_id,
+            "target_user_id": target_user_id,
+            "duration": ban_display,
+            "message": f"已禁言{ban_display}" if duration_minutes > 0 else "已解除禁言"
+        },
+        "code": 200,
+        "timestamp": int(datetime.datetime.now().timestamp())
+    }
+
+
 @server.route("/group/settings/update")
 @need_login
 async def handle_group_settings_update():
@@ -1703,13 +1858,13 @@ async def _send_group_notification(group_id: str, notification_type: str,
 @server.route("/offline/get")
 @need_login
 async def handle_offline_get():
-    user_id = request.data.get("user_id")
+    user_id = request.user_id
     if not user_id:
         return {
             "endpoint": "/offline/get_response",
             "data": {
-                "message": "uid不能为空",
-                "code": 404
+                "message": "未登录",
+                "code": 401
             },
             "timestamp": int(datetime.datetime.now().timestamp())
         }
