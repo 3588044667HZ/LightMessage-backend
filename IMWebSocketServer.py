@@ -11,6 +11,7 @@ from GroupManager import GroupManager
 from JWTSessionManager import JWTSessionManager
 from MessageManager import MessageManager
 from OfflineMessageStore import OfflineMessageStore
+from ObjectStore import ObjectStore
 from UserManager import UserManager
 from context import RequestContextManager
 from enums import UserStatus
@@ -33,6 +34,7 @@ class IMWebSocketServer:
         self.offline_store = OfflineMessageStore()
         self.group_manager = GroupManager()
         self.message_manager = MessageManager()
+        self.object_store = ObjectStore()
 
         # 消息处理器路由
         self.handlers: Dict[str, Callable] = {
@@ -48,6 +50,7 @@ class IMWebSocketServer:
         await self.message_manager.initialize()
         await self.group_manager.initialize()
         await self.offline_store.initialize()
+        await self.object_store.initialize()
         self.logger.info("服务器组件初始化完成")
 
     async def start(self):
