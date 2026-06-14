@@ -8,6 +8,8 @@ import aiohttp
 from aiohttp import web
 import aiohttp_cors
 
+import config
+
 AVATAR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "avatars")
 GROUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "groups")
 MAX_FILE_SIZE = 2 * 1024 * 1024  # 2MB
@@ -101,7 +103,7 @@ async def handle_upload_avatar(request: web.Request) -> web.Response:
         for chunk in chunks:
             f.write(chunk)
 
-    avatar_url = f"http://127.0.0.1:8080/avatar/{user_id}"
+    avatar_url = f"{config.base_url}/avatar/{user_id}"
 
     logger.info(f"用户 {user_id} 上传头像成功: {save_filename}")
     return web.json_response({
@@ -164,7 +166,7 @@ async def handle_upload_group_avatar(request: web.Request) -> web.Response:
         for chunk in chunks:
             f.write(chunk)
 
-    avatar_url = f"http://127.0.0.1:8080/group/{group_id}"
+    avatar_url = f"{config.base_url}/group/{group_id}"
 
     logger.info(f"群组 {group_id} 上传头像成功: {save_filename}")
     return web.json_response({

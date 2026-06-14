@@ -89,3 +89,23 @@ async def handle_offline_get():
         "endpoint": "/offline/get_response",
         "data": {"messages": messages, "count": len(messages)}
     }
+
+
+@system.route("/notice/get")
+@need_login
+async def handle_notice_get():
+    """获取通知消息（好友申请、群邀请、拒绝通知等）"""
+    user_id = request.user_id
+    if not user_id:
+        return {
+            "endpoint": "/notice/get_response",
+            "data": {"message": "未登录", "code": 401},
+            "timestamp": int(datetime.datetime.now().timestamp())
+        }
+
+    notices = await request.server.offline_store.get_notices(user_id)
+    await request.server.offline_store.clear_notices(user_id)
+    return {
+        "endpoint": "/notice/get_response",
+        "data": {"notices": notices, "count": len(notices)}
+    }

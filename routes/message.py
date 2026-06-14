@@ -3,7 +3,7 @@ import datetime
 import uuid
 from typing import Optional
 
-from enums import MessageType
+from enums import MessageType, GroupStatus
 from global_proxy import request
 from decorators import need_login
 from route_group import RouteGroup
@@ -221,3 +221,144 @@ async def handle_history_get():
             "last_msg_id": messages[-1]["message_id"] if len(messages) > 0 else None
         }
     }
+
+
+@message.route("/recall_msg")
+@need_login
+async def handle_recall_msg():
+    """撤回消息
+
+    请求参数 data:
+        msg_id:     消息ID
+        type:       "group" 或 "private"
+        session_id: 群组ID（g_xxxxx）或用户ID（私聊对方的uid）
+
+    群管理员撤回无时间限制；普通用户撤回需在2分钟内。
+    """
+    self = request.server
+    data = request.data
+    connection_id = request.connection_id
+
+    connection = self.connection_manager.get_connection_by_id(connection_id)
+    if not connection or not connection.authenticated:
+        await self.send_error(connection.websocket, "未登录", 401)
+        return
+
+    msg_id = data.get("msg_id")
+    msg_type = data.get("type")          # "group" | "private"
+    session_id = data.get("session_id")  # g_xxxxx 或 uid
+
+    if not msg_id or not msg_type or not session_id:
+        await self.send_error(connection.websocket, "缺少必要参数（msg_id/type/session_id）", 400)
+        return
+
+    if msg_type not in ("group", "private"):
+        await self.send_error(connection.websocket, "type 参数无效，必须为 group 或 private", 400)
+        return
+
+    user_id = connection.user_id
+    now_ts = int(datetime.datetime.now().timestamp())
+    RECALL_TIME_LIMIT = 120  # 普通用户撤回时间限制（秒）
+
+    # ---- 查询消息 ----
+    msg_record = await self.message_manager.get_message_by_id(msg_id)
+    if not msg_record:
+        await self.send_error(connection.websocket, "消息不存在", 404)
+        return
+
+    if msg_record.get("recalled"):
+        await self.send_error(connection.websocket, "消息已被撤回", 400)
+        return
+
+    # ---- 权限校验 ----
+    if msg_type == "group":
+        group_id = session_id
+        # 消息必须属于该群
+        if msg_record.get("group_id") != group_id:
+            await self.send_error(connection.websocket, "消息不属于该群组", 400)
+            return
+
+        group_manager = self.group_manager
+        # 检查群是否存在且活跃
+        grp = await group_manager.get_group(group_id)
+        if not grp or grp.status != GroupStatus.ACTIVE:
+            await self.send_error(connection.websocket, "群组不存在或已解散", 404)
+            return
+
+        # 检查操作者是否是群成员
+        if not await group_manager.is_member(group_id, user_id):
+            await self.send_error(connection.websocket, "您不是该群成员", 403)
+            return
+
+        user_role = await group_manager.get_member_role(group_id, user_id)
+
+        # 管理员/群主：无时间限制
+        is_admin = user_role and user_role.value in ("admin", "owner")
+        if not is_admin:
+            # 普通成员只能撤回自己的消息
+            if msg_record.get("sender_id") != user_id:
+                await self.send_error(connection.websocket, "只能撤回自己发送的消息", 403)
+                return
+            # 2分钟时间限制
+            if now_ts - msg_record.get("timestamp", 0) > RECALL_TIME_LIMIT:
+                await self.send_error(connection.websocket, "已超过2分钟撤回时限", 400)
+                return
+
+    else:  # private
+        # 只能撤回自己发送的消息
+        if msg_record.get("sender_id") != user_id:
+            await self.send_error(connection.websocket, "只能撤回自己发送的消息", 403)
+            return
+        # 2分钟时间限制
+        if now_ts - msg_record.get("timestamp", 0) > RECALL_TIME_LIMIT:
+            await self.send_error(connection.websocket, "已超过2分钟撤回时限", 400)
+            return
+
+    # ---- 标记撤回 ----
+    success = await self.message_manager.recall_message(msg_id)
+    if not success:
+        await self.send_error(connection.websocket, "撤回失败", 500)
+        return
+
+    # ---- 清理离线存储中的该消息 ----
+    await self.offline_store.remove_offline_message(msg_id)
+
+    # ---- 构建撤回事件 ----
+    recall_event = {
+        "endpoint": "/recall_msg_event",
+        "data": {
+            "uid": user_id,
+            "type": msg_type,
+            "msg_id": msg_id,
+            "timestamp": now_ts
+        }
+    }
+
+    # ---- 推送撤回事件 ----
+    if msg_type == "group":
+        # 只通知群成员（在线），不通知所有好友
+        members = await self.group_manager.get_group_members(session_id)
+        for member in members:
+            if self.connection_manager.is_user_online(member.user_id):
+                await self.push_message_to_user(member.user_id, recall_event)
+    else:
+        # 私聊：发送给对方（session_id 即对方的 uid）
+        try:
+            target_uid = int(session_id)
+        except (ValueError, TypeError):
+            await self.send_error(connection.websocket, "session_id 格式无效", 400)
+            return
+        if self.connection_manager.is_user_online(target_uid):
+            await self.push_message_to_user(target_uid, recall_event)
+
+    # ---- 返回成功响应 ----
+    response = {
+        "endpoint": "/recall_msg_response",
+        "data": {
+            "success": True,
+            "msg_id": msg_id,
+            "timestamp": now_ts
+        },
+        "code": 200
+    }
+    await self.send_message(connection.websocket, response)

@@ -105,6 +105,7 @@ class MessageManager:
             # 构建查询条件
             query = {
                 "is_group": False,
+                "recalled": {"$ne": True},
                 "$or": [
                     {"sender_id": user1_id, "receiver_id": user2_id},
                     {"sender_id": user2_id, "receiver_id": user1_id}
@@ -161,7 +162,8 @@ class MessageManager:
             # 构建查询条件
             query = {
                 "is_group": True,
-                "group_id": group_id
+                "group_id": group_id,
+                "recalled": {"$ne": True}
             }
             # 添加时间范围条件
             if start_time or end_time:
@@ -212,6 +214,7 @@ class MessageManager:
         try:
             query = {
                 "timestamp": {"$gte": start_time, "$lte": end_time},
+                "recalled": {"$ne": True},
                 "$or": [
                     {"sender_id": user_id},
                     {"receiver_id": user_id}
@@ -286,6 +289,33 @@ class MessageManager:
         except Exception as e:
             self.logger.error(f"获取未读消息数量失败: {e}")
             return 0
+
+    async def recall_message(self, message_id: str) -> bool:
+        """撤回消息（软标记，不删除原始数据）"""
+        try:
+            result = await self.db_messages.update_one(
+                {"message_id": message_id},
+                {"$set": {
+                    "recalled": True,
+                    "recalled_at": datetime.datetime.now()
+                }}
+            )
+            if result.modified_count > 0:
+                self.logger.debug(f"消息已撤回: {message_id}")
+                return True
+            return False
+        except Exception as e:
+            self.logger.error(f"撤回消息失败: {e}")
+            return False
+
+    async def get_message_by_id(self, message_id: str) -> Optional[Dict[str, Any]]:
+        """根据消息ID获取消息"""
+        try:
+            msg = await self.db_messages.find_one({"message_id": message_id})
+            return msg
+        except Exception as e:
+            self.logger.error(f"获取消息失败: {e}")
+            return None
 
     async def delete_message(self, message_id: str, user_id: int) -> bool:
         """删除消息（软删除）"""

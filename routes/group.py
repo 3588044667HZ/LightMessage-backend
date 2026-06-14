@@ -204,7 +204,7 @@ async def handle_group_info():
                 "username": user_info.username,
                 "nickname": user_info.nickname,
                 "avatar": user_info.avatar,
-                "role": member.role.value,
+                "role": member.role,
                 "joined_at": member.joined_at,
                 "group_nickname": member.nickname,
                 "is_online": request.server.connection_manager.is_user_online(member.user_id)
@@ -224,11 +224,11 @@ async def handle_group_info():
                 "owner_name": (await request.server.user_manager.get_user_by_id(grp.owner_id)).nickname,
                 "member_count": grp.member_count,
                 "created_at": grp.created_at,
-                "status": grp.status.value,
+                "status": grp.status,
                 "settings": grp.settings
             },
             "members": members_data,
-            "user_role": user_role.value if user_role else "none",
+            "user_role": user_role if user_role else "none",
             "can_invite": (user_role in [GroupRole.OWNER, GroupRole.ADMIN]) or
                           grp.settings.get("invite_permission") == "member"
         },
@@ -364,24 +364,25 @@ async def handle_group_invite():
             failed_invites.append({"user_id": invitee_id, "reason": "已是群成员"})
             continue
 
-        if request.server.connection_manager.is_user_online(invitee_id):
-            invitation_message = {
-                "endpoint": "/group/invitation_received",
-                "data": {
-                    "invitation_id": f"inv_{uuid.uuid4().hex[:8]}",
-                    "group_id": group_id,
-                    "group_name": grp.name,
-                    "group_description": grp.description,
-                    "inviter_id": user_id,
-                    "inviter_name": await user_manager.get_user_by_id(user_id).nickname,
-                    "created_at": int(datetime.datetime.now().timestamp())
-                }
+        invitation_message = {
+            "endpoint": "/group/invitation_received",
+            "data": {
+                "invitation_id": f"inv_{uuid.uuid4().hex[:8]}",
+                "group_id": group_id,
+                "group_name": grp.name,
+                "group_description": grp.description,
+                "inviter_id": user_id,
+                "inviter_name": (await user_manager.get_user_by_id(user_id)).nickname,
+                "created_at": int(datetime.datetime.now().timestamp())
             }
+        }
 
+        if request.server.connection_manager.is_user_online(invitee_id):
             await request.server.push_message_to_user(invitee_id, invitation_message)
             success_invites.append(invitee_id)
         else:
-            failed_invites.append({"user_id": invitee_id, "reason": "用户离线"})
+            await request.server.offline_store.add_notice(invitee_id, invitation_message)
+            success_invites.append(invitee_id)
 
     return {
         "endpoint": "/group/invite_response",
@@ -763,14 +764,14 @@ async def handle_group_message_send():
 
     if not group_id:
         return {
-            "endpoint": "/error",
+            "endpoint": "/group/message/send_response",
             "data": {"message": "群组ID不能为空", "code": 400},
             "timestamp": int(datetime.datetime.now().timestamp())
         }
 
     if not content:
         return {
-            "endpoint": "/error",
+            "endpoint": "/group/message/send_response",
             "data": {"message": "消息内容不能为空", "code": 400},
             "timestamp": int(datetime.datetime.now().timestamp())
         }
@@ -781,21 +782,21 @@ async def handle_group_message_send():
     grp = await group_manager.get_group(group_id)
     if not grp or grp.status != GroupStatus.ACTIVE:
         return {
-            "endpoint": "/error",
+            "endpoint": "/group/message/send_response",
             "data": {"message": "群组不存在或已解散", "code": 404},
             "timestamp": int(datetime.datetime.now().timestamp())
         }
 
     if not await group_manager.is_member(group_id, user_id):
         return {
-            "endpoint": "/error",
+            "endpoint": "/group/message/send_response",
             "data": {"message": "您不是该群成员", "code": 403},
             "timestamp": int(datetime.datetime.now().timestamp())
         }
 
     if await group_manager.is_muted(group_id, user_id):
         return {
-            "endpoint": "/error",
+            "endpoint": "/group/message/send_response",
             "data": {"message": "您已被禁言，不能发送消息", "code": 403},
             "timestamp": int(datetime.datetime.now().timestamp())
         }
@@ -813,7 +814,7 @@ async def handle_group_message_send():
 
     if not can_send:
         return {
-            "endpoint": "/error",
+            "endpoint": "/group/message/send_response",
             "data": {"message": "您没有发言权限", "code": 403},
             "timestamp": int(datetime.datetime.now().timestamp())
         }

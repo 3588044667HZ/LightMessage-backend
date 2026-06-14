@@ -47,7 +47,7 @@ class UserManager:
                 "password": "NieQie123",
                 "department": "技术部",
                 "tags": ["后端开发", "Python"],
-                "avatar": "http://127.0.0.1:8080/avatar/1",
+                "avatar": f"{config.base_url}/avatar/1",
                 "contacts": [2]
             },
             {
@@ -57,7 +57,7 @@ class UserManager:
                 "password": "YiQi123",
                 "department": "设计部",
                 "tags": ["UI设计", "产品"],
-                "avatar": "http://127.0.0.1:8080/avatar/2",
+                "avatar": f"{config.base_url}/avatar/2",
                 "contacts": [1]
             },
             {
@@ -68,7 +68,7 @@ class UserManager:
                 "department": "测试部",
                 "tags": ["测试", "QA"],
                 "contacts": [1, 2],
-                "avatar": "http://127.0.0.1:8080/avatar/3"
+                "avatar": f"{config.base_url}/avatar/3"
             }
         ]
 
@@ -162,3 +162,18 @@ class UserManager:
         except Exception as e:
             print(f"搜索用户失败: {e}")
             return []
+
+    async def add_contact(self, user_id: int, contact_id: int) -> bool:
+        """
+        添加联系人（持久化到 MongoDB）。
+        如果已经是联系人则跳过。
+        """
+        try:
+            result = await self.db.update_one(
+                {"user_id": user_id},
+                {"$addToSet": {"contacts": contact_id}}
+            )
+            return result.matched_count > 0
+        except Exception as e:
+            self.logger.error(f"添加联系人失败: user={user_id}, contact={contact_id}, error={e}")
+            return False
